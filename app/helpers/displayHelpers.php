@@ -799,33 +799,33 @@ function caGetMediaInfoForDisplay($pm_media, $ps_version) {
 /**
  * Formats extracted media metadata for display to user.
  *
- * @param $pa_metadata array - array key'ed by metadata system (eg. EXIF, DPX, IPTC) where values are arrays containing key/value metadata pairs
+ * @param $metadata array - array key'ed by metadata system (eg. EXIF, DPX, IPTC) where values are arrays containing key/value metadata pairs
  *
  * @return string - formated metadata for display to user
  */
-function caFormatMediaMetadata($pa_metadata) {
-	$vs_buf = "<table>\n";
+function caFormatMediaMetadata($metadata) {
+	$buf = "<table>\n";
 
-	$vn_metadata_rows = 0;
-	if (is_array($pa_metadata) && sizeof($pa_metadata)) {
-		foreach($pa_metadata as $vs_metadata_type => $va_metadata_data) {
-			if (isset($va_metadata_data) && is_array($va_metadata_data)) {
-				$vs_buf .= "<tr><th>".preg_replace('!^METADATA_!', '', $vs_metadata_type)."</th><th colspan='2'><!-- empty --></th></tr>\n";
-				foreach($va_metadata_data as $vs_key => $vm_value) {
-					if(!in_array($vs_key, ['FILE', 'IFD0', 'EXIF'])) { continue; }
-					$vs_buf .=  "<tr valign='top'><td><!-- empty --></td><td>{$vs_key}</td><td>"._caFormatMediaMetadataArray($vm_value, 0, $vs_key)."</td></tr>\n";
-					$vn_metadata_rows++;
+	$metadata_rows = 0;
+	if (is_array($metadata) && sizeof($metadata)) {
+		foreach($metadata as $metadata_type => $metadata_data) {
+			if (isset($metadata_data) && is_array($metadata_data) && sizeof($metadata_data)) {
+				if(!in_array(strtoupper($metadata_type), ['FILE', 'IFD0', 'EXIF', 'VIDEO', 'AUDIO', 'GENERAL', 'IPTC', 'XMP'])) { continue; }
+				$buf .= "<tr><th>".preg_replace('!^METADATA_!', '', $metadata_type)."</th><th colspan='2'><!-- empty --></th></tr>\n";
+				foreach($metadata_data as $key => $value) {
+					$buf .=  "<tr valign='top'><td><!-- empty --></td><td>{$key}</td><td>"._caFormatMediaMetadataArray($value, 0, $key)."</td></tr>\n";
+					$metadata_rows++;
 				}
 			}
 		}
 	}
 
-	if (!$vn_metadata_rows) {
-		$vs_buf .=  "<tr valign='top'><td colspan='3'>"._t('No embedded metadata was extracted from the media')."</td></tr>\n";
+	if (!$metadata_rows) {
+		$buf .=  "<tr valign='top'><td colspan='3'>"._t('No embedded metadata was extracted from the media')."</td></tr>\n";
 	}
-	$vs_buf .= "</table>\n";
+	$buf .= "</table>\n";
 
-	return $vs_buf;
+	return $buf;
 }
 # ------------------------------------------------------------------------------------------------
 /**
@@ -1223,7 +1223,7 @@ function caEditorInspector($view, $options=null) {
 
 			$show_idno = (!$view->request->config->get("{$table_name}_inspector_dont_display_idno")) && (bool)($idno = $t_item->get($t_item->getProperty('ID_NUMBERING_ID_FIELD')));
 
-			if (!$label) {
+			if (!strlen($label)) {
 				switch($table_name) {
 					default:
 						if (($table_name === 'ca_objects') && $dont_use_labels_for_ca_objects) {
@@ -1381,7 +1381,7 @@ function caEditorInspector($view, $options=null) {
 					TooltipManager::add("#inspectorChangeType", _t('Change Record Type'));
 				}
 
-				if ($t_item->getPrimaryKey() && $view->request->config->get("{$table_name}_show_add_child_control_in_inspector")) {
+				if ($t_item->getPrimaryKey() && $view->request->config->get("{$table_name}_show_add_child_control_in_inspector") && $view->request->user->canDoAction("can_create_{$table_name}")) {
 					$show_add_child_control = true;
 					if (is_array($va_restrict_add_child_control_to_types = $view->request->config->getList($table_name.'_restrict_child_control_in_inspector_to_types')) && sizeof($va_restrict_add_child_control_to_types)) {
 						$t_type_instance = $t_item->getTypeInstance();
@@ -1453,16 +1453,6 @@ function caEditorInspector($view, $options=null) {
 		
 					TooltipManager::add("#caDuplicateItemButton", _t('Duplicate this %1', mb_strtolower($type_name, 'UTF-8')));
 				}
-			}
-			
-			if (method_exists($t_item, 'getTypeCode') && caHomeLocationsEnabled($t_item->tableName(), $t_item->getTypeCode()) && $view->request->user->canDoAction("can_set_home_location_".$table_name)) {	
-				$tools[] = "<div id='inspectorSetHomeLocation' class='inspectorActionButton'><div id='inspectorSetHomeLocationButton'><a href='#' onclick='_initSetHomeLocationHierarchyBrowser(); return false;'>".caNavIcon(__CA_NAV_ICON_HOME__, '20px', array('title' => _t('Set home location')))."</a></div></div>\n";
-	
-				$change_type_view = new View($view->request, $view->request->getViewsDirectoryPath()."/bundles/");
-				$change_type_view->setVar('t_item', $t_item);
-	
-				FooterManager::add($change_type_view->render("set_home_location_html.php"));
-				TooltipManager::add("#inspectorSetHomeLocation", _t('Set home location'));
 			}
 	
 			// Download media in lot ($num_objects is only set for object lots)
@@ -3384,7 +3374,7 @@ function caFormatFileSize($pn_bytes) {
  * @return mixed
  */
 function caProcessRelationshipLookupLabel($qr_rel_items, $pt_rel, $pa_options=null) {
-	$va_initial_values = array();
+	$initial_values = array();
 
 	$vs_hier_fld 					= $pt_rel->getProperty('HIERARCHY_ID_FLD');
 	$vs_idno_fld 					= $pt_rel->getProperty('ID_NUMBERING_ID_FIELD');
@@ -3404,7 +3394,7 @@ function caProcessRelationshipLookupLabel($qr_rel_items, $pt_rel, $pa_options=nu
 	$ps_empty_result_message = 					caGetOption('emptyResultMessage', $pa_options, null);
 	$ps_empty_result_query = 					caGetOption('emptyResultQuery', $pa_options, null);
 
-	$vs_template =								caGetOption('template', $pa_options, null);
+	$template_opt =								caGetOption('template', $pa_options, null);
 
 	$va_exclude = 								caGetOption('exclude', $pa_options, array(), array('castTo' => 'array'));
 	$po_request = 								caGetOption('request', $pa_options, null);
@@ -3414,16 +3404,6 @@ function caProcessRelationshipLookupLabel($qr_rel_items, $pt_rel, $pa_options=nu
 	if(!$po_request) { global $g_request; $po_request = $g_request; }
 
 	if($self_id) { $va_exclude[] = $self_id; }
-
-	if (!is_array($va_display_format = $o_config->get("{$vs_rel_table}_lookup_settings"))) {
-		if($va_display_format) {
-			$va_display_format = [$va_display_format];
-		} else {
-			$va_display_format = ['^label'];
-		}
-	}
-	if (!($vs_display_delimiter = $o_config->get("{$vs_rel_table}_lookup_delimiter"))) { $vs_display_delimiter = ''; }
-	if (!$vs_template) { $vs_template = join($vs_display_delimiter, $va_display_format); }
 
 	$va_related_item_info = $va_parent_ids = $va_hierarchy_ids = array();
 	$va_items = array();
@@ -3471,16 +3451,19 @@ function caProcessRelationshipLookupLabel($qr_rel_items, $pt_rel, $pa_options=nu
 				if ($vs_type_id_fld) {
 					$va_item['type_id'] = $qr_rel_items->get("{$vs_rel_table}.{$vs_type_id_fld}");
 				}
-
-				$va_item['_display'] = caProcessTemplateForIDs( $vs_template, $vs_table,
-					array( $qr_rel_items->get( "{$vs_table}.{$vs_pk}" ) ),
-					array(
+				
+				$template_info = caProcessRelationshipLookupLabelTemplate($vs_rel_table, $va_item['type_id'] ?? null);
+				$display_delimiter = $template_info['delimiter'] ?? '';
+				$template = $template_opt ?? $template_info['template'] ?? '^label'; 
+				$va_item['_display'] = caProcessTemplateForIDs( $template, $vs_table,
+					[$qr_rel_items->get( "{$vs_table}.{$vs_pk}" )],
+					[
 						'returnAsArray' => false,
 						'returnAsLink' => false,
-						'delimiter' => caGetOption( 'delimiter', $pa_options, $vs_display_delimiter ),
+						'delimiter' => caGetOption( 'delimiter', $pa_options, $display_delimiter ),
 						'resolveLinksUsing' => $vs_rel_table,
 						'primaryIDs' => $va_primary_ids
-					) );
+					]);
 				$va_item['label'] = mb_strtolower($qr_rel_items->get("{$vs_table}.preferred_labels"));
 				if ($vs_idno_fld) { $va_item['idno'] = mb_strtolower($qr_rel_items->get("{$vs_table}.{$vs_idno_fld}")); }
 
@@ -3497,6 +3480,10 @@ function caProcessRelationshipLookupLabel($qr_rel_items, $pt_rel, $pa_options=nu
 	if (isset($pa_options['relatedItems']) && is_array($pa_options['relatedItems']) && sizeof($pa_options['relatedItems'])) {
 		$va_tmp = array();
 		foreach ($pa_options['relatedItems'] as $vn_relation_id => $va_relation) {
+			$template_info = caProcessRelationshipLookupLabelTemplate($vs_rel_table, $va_relation['relationship_type_id'] ?? null);
+			$display_delimiter = $template_info['delimiter'] ?? '';
+			if(!$template) { $template = $template_opt ?? $template_info['template'] ?? '^label'; }
+			
 			$va_items[$va_relation[$vs_rel_pk]]['relation_id'] = $va_relation['relation_id'] ?? null;
 			$va_items[$va_relation[$vs_rel_pk]]['relationship_type_id'] = $va_items[$va_relation[$vs_rel_pk]]['type_id'] = ($va_relation['relationship_type_id'] ?? null) ? ($va_relation['direction']) ?  $va_relation['direction'].'_'.$va_relation['relationship_type_id'] : $va_relation['relationship_type_id'] : null;
 			$va_items[$va_relation[$vs_rel_pk]]['rel_type_id'] = $va_relation['relationship_type_id'] ?? null;
@@ -3517,9 +3504,9 @@ function caProcessRelationshipLookupLabel($qr_rel_items, $pt_rel, $pa_options=nu
 				$va_items[$va_relation[$vs_rel_pk]][$vs_rel_pk] = $va_items[$va_relation[$vs_rel_pk]]['id'] = $va_relation[$vs_rel_pk];
 			}
 
-			if ($vs_template) {
+			if ($template) {
 				$pk = is_object($qr_rel_items) ? $qr_rel_items->primaryKey() : null;
-				$va_items[$va_relation[$vs_rel_pk]]['_display'] = caProcessTemplateForIDs($vs_template, $pt_rel->tableName(), array($va_relation['relation_id'] ?? null ? $va_relation['relation_id'] : $va_relation[$pk] ?? null), array('returnAsArray' => false, 'returnAsLink' => false, 'delimiter' => caGetOption('delimiter', $pa_options, $vs_display_delimiter), 'resolveLinksUsing' => $vs_rel_table, 'primaryIDs' => $va_primary_ids));
+				$va_items[$va_relation[$vs_rel_pk]]['_display'] = caProcessTemplateForIDs($template, $pt_rel->tableName(), array($va_relation['relation_id'] ?? null ? $va_relation['relation_id'] : $va_relation[$pk] ?? null), array('returnAsArray' => false, 'returnAsLink' => false, 'delimiter' => caGetOption('delimiter', $pa_options, $display_delimiter), 'resolveLinksUsing' => $vs_rel_table, 'primaryIDs' => $va_primary_ids));
 			} else {
 				$va_items[$va_relation[$vs_rel_pk]]['_display'] = $va_items[$va_relation[$vs_rel_pk]]['label'];
 			}
@@ -3594,7 +3581,7 @@ function caProcessRelationshipLookupLabel($qr_rel_items, $pt_rel, $pa_options=nu
 		}
 		$va_item['relation_id'] = (int)$va_item['relation_id'] ;
 
-		$va_initial_values[$va_item['relation_id']] = array_merge(
+		$initial_values[$va_item['relation_id']] = array_merge(
 			$va_item,
 			array(
 				'label' => $vs_display
@@ -3603,7 +3590,7 @@ function caProcessRelationshipLookupLabel($qr_rel_items, $pt_rel, $pa_options=nu
 	}
 
 	if($vb_include_inline_add_message && $ps_inline_create_message) {
-		array_unshift($va_initial_values,
+		array_unshift($initial_values,
 			array(
 				'label' => $ps_inline_create_message,
 				'id' => 0,
@@ -3612,7 +3599,7 @@ function caProcessRelationshipLookupLabel($qr_rel_items, $pt_rel, $pa_options=nu
 			)
 		);
 	} elseif ($vb_include_inline_add_does_not_exist_message && $ps_inline_create_does_not_exist_message) {
-		array_unshift($va_initial_values,
+		array_unshift($initial_values,
 			array(
 				'label' => $ps_inline_create_does_not_exist_message,
 				'id' => 0,
@@ -3621,7 +3608,7 @@ function caProcessRelationshipLookupLabel($qr_rel_items, $pt_rel, $pa_options=nu
 			)
 		);
 	} elseif ($vb_include_empty_result_message) {
-		array_unshift($va_initial_values,
+		array_unshift($initial_values,
 			array(
 				'label' => $ps_empty_result_message,
 				'id' => -1,
@@ -3631,7 +3618,47 @@ function caProcessRelationshipLookupLabel($qr_rel_items, $pt_rel, $pa_options=nu
 		);
 	}
 
-	return $va_initial_values;
+	return $initial_values;
+}
+# ------------------------------------------------------------------------------------------------
+/**
+ * Get lookup list item template for specific table and (optionally) type.
+ *
+ * @param string $table
+ * @param mixed $type Can be type_id or idno
+ *
+ * @return ?array Returns an array with three keys: delimiter, list of display elements and template with display elements joined by delimiter
+ */
+function caProcessRelationshipLookupLabelTemplate(string $table, $type=null) : ?array {
+	static $template_cache = [];
+	
+	if(isset($template_cache[$table.'_'.$type])) { 
+		return $template_cache[$table.'_'.$type];
+	}
+	
+	$types = caMakeTypeList($table, [$type]);
+	
+	$o_config = Configuration::load();
+	
+	$keys = is_array($types) ? array_map(function($v) use ($table) { return "{$table}_{$v}";  }, $types) : [];
+	$keys[] = $table;
+	
+	foreach($keys as $k) {
+		$display_format = $o_config->get("{$k}_lookup_settings");
+		if(!$display_format) { continue; }
+		if (!is_array($display_format)) {
+			if($display_format) {
+				$display_format = [$display_format];
+			} else {
+				$display_format = ['^label'];
+			}
+		}
+		if (!($delimiter = $o_config->get("{$k}_lookup_delimiter"))) { $delimiter = $o_config->get("{$table}_lookup_delimiter"); }
+		$template = join($delimiter, $display_format);
+		
+		return $template_cache[$table.'_'.$type] = ['delimiter' => $delimiter, 'template' => $template, 'format' => $display_format];
+	}
+	return null;
 }
 # ------------------------------------------------------------------------------------------------
 /**
@@ -4670,14 +4697,14 @@ function caProcessBottomLineTemplateForPlacement($request, $placement, $res, $op
  */
 function caRepresentationList($request, $subject, ?array $options=null) : ?array {
 	$detail_config = caGetDetailConfig()->get($subject->tableName());
-	
+
 	// If item-level ACL is enabled rely upon ACL to do filtering
 	$access_values = caAclIsEnabled($subject) ? null : caGetUserAccessValues($request);
-	
+
 	$show_only_media_types = caGetOption('showOnlyMediaTypes', $options, null);
-	
+
 	$allow_download = caGetOption('allowMediaDownload', $options, false);
-	if(caGetOption('requireLoginForMediaDownload', $options, false) && !$request->isLoggedIn()) { 
+	if(caGetOption('requireLoginForMediaDownload', $options, false) && !$request->isLoggedIn()) {
 		$allow_download = false;
 	} else {
 		$require_roles_for_download = caGetOption('requireRoleForMediaDownload', $options, null);
@@ -4693,16 +4720,16 @@ function caRepresentationList($request, $subject, ?array $options=null) : ?array
 			}
 		}
 	}
-	
+
 	// options
 	$versions = caGetOption('versions', $options, ['icon', 'small']);
 	$display_type = caGetOption('display', $options, 'detail');
-	
+
 	if($show_only_media_types && !is_array($show_only_media_types)) { $show_only_media_types = [$show_only_media_types]; }
 	if(is_array($show_only_media_types)) {
 		$show_only_media_types = array_map('strtolower', $show_only_media_types);
 	}
-	
+
 	$t_instance = null;
 	if(is_a($subject, 'RepresentableBaseModel')) {
 		$t_instance = $subject;
@@ -4712,17 +4739,20 @@ function caRepresentationList($request, $subject, ?array $options=null) : ?array
 		return null;
 	}
 	if (method_exists($t_instance, 'filterNonPrimaryRepresentations')) { $t_instance->filterNonPrimaryRepresentations(false); }
-	
+
 	$qr = $t_instance->getRepresentationsAsSearchResult($options);
-	
+
 	$t_rep = new ca_object_representations();
 	$reps = [];
+	
+	$trans_start_rep_id = caGetOption('transcription_start_representation_id', $options, null);
+	$trans_start = caGetOption('transcription_start', $options, null);
 	
 	$caption_template = caGetOption('mediaCaptionTemplate', $options, '???');
 	while($qr->nextHit()) {
 		$rep_id = $qr->get('ca_object_representations.representation_id');
 		$mimetype = $qr->get('ca_object_representations.mimetype');
-		
+
 		if(!($display_info = caGetMediaDisplayInfoForMimetype($display_type, $mimetype))) {
 			continue;
 		}
@@ -4730,11 +4760,11 @@ function caRepresentationList($request, $subject, ?array $options=null) : ?array
 		if(is_array($show_only_media_types) && sizeof($show_only_media_types) && !in_array(strtolower($display_info['viewer']), $show_only_media_types)) {
 			continue;
 		}
-		
+
 		$display_version = $display_info['display_version'] ?? null;
-		
-		$iiif_url = $request->getBaseUrlPath().'/service/IIIF/representation:'.$rep_id.'/info.json';
-		
+
+		$iiif_url = $request->getBaseUrlPath().(caUseCleanUrls() ? '/service' : '/service.php').'/IIIF/representation:'.$rep_id.'/info.json';
+
 		$vtt_captions = null;
 		if(is_array($vtt_caption_list = $t_rep->getCaptionFileList($rep_id))) {
 			$vtt_captions = [];
@@ -4747,10 +4777,35 @@ function caRepresentationList($request, $subject, ?array $options=null) : ?array
 				];
 			}
 		}
+		$sidecars = null;
+		if(is_array($sidecar_list = $t_rep->getSidecarFileList($rep_id))) {
+			$sidecars = [];
+			foreach($sidecar_list as $sid => $sf) {
+				$sidecars[] = [
+					'url' => $sf['url'],
+					'mimetype' => $sf['mimetype'],
+					'typename' => $sf['typename'],
+					'filesize' => $sf['filesize'],
+					'original_filename' => $sf['original_filename'],
+					'sidecarUrl' => caNavUrl($request, '*', '*', 'getMediaSidecarData', ['sidecar_id' => $sid], ['absolute' => true]).'/filename/'.$sf['original_filename']
+				];
+			}
+		}
+
+		$embedded_player = null;
+		if(is_array($media_data = $qr->getMediaInfo('ca_object_representations.media')) && is_array($media_data['INPUT'] ?? null)) {
+			if(($media_data['INPUT']['FETCHED_BY'] ?? null) && ($media_data['INPUT']['FETCHED_FROM'] ?? null)) {
+				$embedded_player = caGetExternalMediaEmbedCode($media_data['INPUT']['FETCHED_FROM']);
+			}
+		}
+		$use_embedded_player = ($embedded_player && (!$mimetype || $display_info['use_embedded_when_available'] ?? false));
+
 		$rep = [
+			'id' => $rep_id,
 			'representation_id' => $rep_id,
-			'mimetype' => $mimetype,
-			'media_class' => caGetMediaClass($qr->get('ca_object_representations.mimetype')),
+			'original_mimetype' => $mimetype,
+			'mimetype' => $qr->get("ca_object_representations.media.{$display_version}.mimetype"),
+			'media_class' => $use_embedded_player ? 'embed' : caGetMediaClass($mimetype),
 			'original_url' => $qr->get("ca_object_representations.media.original.url"),
 			'url' => $qr->get("ca_object_representations.media.{$display_version}.url"),
 			'original_tag' => $qr->get("ca_object_representations.media.original.tag"),
@@ -4760,37 +4815,43 @@ function caRepresentationList($request, $subject, ?array $options=null) : ?array
 			'no_overlay' => (bool)($display_info['no_overlay'] ?? false),
 			'caption' => caProcessTemplateForIDs($caption_template, $qr->tableName(), [$rep_id]),
 			'vttCaptions' => $vtt_captions,
+			'sidecars' => $sidecars,
+			'embeddedPlayer' => $embedded_player,
 			'download_version' => $allow_download ? caGetOption('download_version', $download_info, null) : null
 		];
+		
+		if($rep_id == $trans_start_rep_id) {
+			$rep['start'] = $trans_start;
+		}
 		
 		if(is_array($file_list = $qr->getFileList()) && sizeof($file_list)) {
 			$pages = array_map(function($v) {
 				return $v['preview_url'];
-			}, $file_list);	
+			}, $file_list);
 			$rep['pages_previews'] = array_values($pages);
-			
+
 			$rep['pages'] = [];
 			foreach($rep['pages_previews'] as $i => $p) {
-				$rep['pages'][] = $request->getBaseUrlPath().'/service/IIIF/representation:'.$rep_id.':'.($i+1).'/info.json';
+				$rep['pages'][] = $request->getBaseUrlPath().(caUseCleanUrls() ? '/service' : '/service.php').'/IIIF/representation:'.$rep_id.':'.($i+1).'/info.json';
 			}
 		}
-		
-		
-		$rep['display_class'] = $display_info['display_class'] ?? null;
-		
-		$opts = MediaViewerManager::viewerOptionsForDisplayClass($display_type, $display_info['display_class']);
+
+
+		$rep['display_class'] = $use_embedded_player ? 'embed' : ($display_info['display_class'] ?? null);
+
+		$opts = MediaViewerManager::viewerOptionsForDisplayClass($display_type, $display_info['display_class'] ?? null);
 		$rep['options'] = $opts;
-		
-		$opts = MediaViewerManager::viewerOptionsForDisplayClass('overlay', $display_info['display_class']);
+
+		$opts = MediaViewerManager::viewerOptionsForDisplayClass('overlay', $display_info['display_class'] ?? null);
 		$rep['overlay_options'] = $opts;
-		
-		
+
+
 		if(is_array($versions)) {
 			foreach($versions as $version) {
 				$rep[$version] = $qr->get("ca_object_representations.media.{$version}.url");
 			}
 		}
-		
+
 		$reps[] = $rep;
 	}
 	return $reps;
@@ -6280,18 +6341,20 @@ function caGetMediaDownloadArchiveName($table, $id, $options=null) {
  *
  * @param string $content Content where logo will be used. Possible values are: "menuBar" (application menu bar); "login" (application login screen), "report" (report headers)
  *
- * @return string
+ * @return string 
  */
 function caGetBrandingLogo(string $type, array $options=null) : ?string {
-	//if(!in_array($type, ['menuBar', 'login', 'report'], true)) { return null; }
-
 	$abs = caGetOption('absolute', $options, false);
 
 	global $g_request;
 	$config = Configuration::load();
 
 	if(is_array($branding = $config->getAssoc('branding')) && is_array($logo = caGetOption($type, $branding, null)) && !empty($logo['src'])) {
-		return caHTMLImage(($abs ? __CA_BASE_DIR__ : __CA_URL_ROOT__).'/'.caGetOption('src', $logo), ['alt' => caGetOption('alt', $logo), 'class' => caGetOption('class', $logo), 'style' => caGetOption('style', $logo), 'id' => caGetOption('id', $logo), 'scaleCSSWidthTo' => caGetOption('width', $logo), 'scaleCSSHeightTo' => caGetOption('height', $logo)]);
+		$path = ($abs ? __CA_BASE_DIR__ : __CA_URL_ROOT__).'/'.caGetOption('src', $logo);
+		if(caGetOption('returnAsPath', $options, null)) { 
+			return $path;
+		}
+		return caHTMLImage($path, ['alt' => caGetOption('alt', $logo), 'class' => caGetOption('class', $logo), 'style' => caGetOption('style', $logo), 'id' => caGetOption('id', $logo), 'scaleCSSWidthTo' => caGetOption('width', $logo), 'scaleCSSHeightTo' => caGetOption('height', $logo)]);
 	}
 
 	if(!$g_request) { return null; }
@@ -6312,7 +6375,11 @@ function caGetBrandingLogo(string $type, array $options=null) : ?string {
 
 	}
 	if ($img) {
-		return caHTMLImage($g_request->getUrlPathForThemeFile("graphics/logos/{$img}"), ['alt' => _t("CollectiveAccess Logo"), 'class' => 'headerImg']);
+		$path = $g_request->getUrlPathForThemeFile("graphics/logos/{$img}");
+		if(caGetOption('returnAsPath', $options, null)) { 
+			return $path;
+		}
+		return caHTMLImage($path, ['alt' => _t("Logo"), 'class' => 'headerImg']);
 	}
 	return null;
 }
@@ -6336,15 +6403,17 @@ function caGetLoginLogo() {
 }
 # ------------------------------------------------------------------
 /**
- * Return currently configured logo graphic for report headers
+ * Return currently configured logo graphic for report headers as HTML <img> tag or path (if returnAsPath option is set)
  *
  * @param array $options Options include:
  *		name = key in branding configuration to use; if omitted "report" is used
+ *		absolute = use absolute path to logo. [Default is true]
+ *		returnAsPath = return as path to logo. If not set value is returned as HTML <img> tag. [Default is false]
  *
  * @return string
  */
 function caGetReportLogo(?array $options=null) {
-	return caGetBrandingLogo(caGetOption('name', $options, 'report'), ['absolute' => true]);
+	return caGetBrandingLogo(caGetOption('name', $options, 'report'), array_merge(['absolute' => true], $options ?? []));
 }
 # ------------------------------------------------------------------
 /**
@@ -6660,7 +6729,7 @@ function caGetCK5Toolbar(array $options=null) : ?array {
 
 		'blockquote' => ['code' => 'blockQuote'],
 		'link' => ['code' => 'link'],
-		'image' => ['code' => 'linkImage'],
+		'image' => ['code' => 'insertImage'],
 		'video' => ['code' => 'mediaEmbed'],
 		'formula' => ['code' => 'formula'],
 		'align' => ['code' => 'alignment'],
